@@ -1,11 +1,11 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using QRCoder;
 using Ray.BiliBiliTool.Agent;
 using Ray.BiliBiliTool.Agent.Baihu;
@@ -22,6 +22,7 @@ using Ray.BiliBiliTool.Config.Options;
 using Ray.BiliBiliTool.Domain.Exceptions;
 using Ray.BiliBiliTool.DomainService.Dtos;
 using Ray.BiliBiliTool.DomainService.Interfaces;
+using Ray.BiliBiliTool.Infrastructure;
 using Ray.BiliBiliTool.Infrastructure.Cookie;
 
 namespace Ray.BiliBiliTool.DomainService;
@@ -81,7 +82,10 @@ public class LoginDomainService(
             }
 
             var contentStr = await check.Content.ReadAsStringAsync(cancellationToken);
-            var content = JsonConvert.DeserializeObject<BiliApiResponse<TokenDto>>(contentStr);
+            var content = JsonSerializer.Deserialize<BiliApiResponse<TokenDto>>(
+                contentStr,
+                JsonSerializerOptionsBuilder.DefaultOptions
+            );
             if (content?.Code != 0 || content.Data is null)
             {
                 logger.LogWarning("调用检测接口异常：{msg}", check.ToJsonStr());
@@ -291,22 +295,22 @@ public class LoginDomainService(
     /// </summary>
     private static string BuildGaiaPayload(string deviceUuid)
     {
-        var payload = JObject.Parse(GaiaDeviceFingerprintTemplate.PayloadJson);
+        var payload = JsonNode.Parse(GaiaDeviceFingerprintTemplate.PayloadJson)!.AsObject();
         payload["5062"] = DateTimeOffset.Now.ToUnixTimeMilliseconds().ToString();
         payload["03bf"] = "https%3A%2F%2Fwww.bilibili.com%2F";
         payload["39c8"] = "333.1007.fp.risk";
         payload["df35"] = deviceUuid;
 
-        var fingerprint = (JObject)payload["3c43"]!;
+        var fingerprint = payload["3c43"]!.AsObject();
         var (width, height, availHeight) = ScreenProfiles[
             Random.Shared.Next(ScreenProfiles.Length)
         ];
-        fingerprint["748e"] = new JArray(width, height);
-        fingerprint["d61f"] = new JArray(width, availHeight);
-        fingerprint["13ab"] = PerturbCanvasTail((string)fingerprint["13ab"]!);
-        fingerprint["bfe9"] = PerturbCanvasTail((string)fingerprint["bfe9"]!);
+        fingerprint["748e"] = new JsonArray(width, height);
+        fingerprint["d61f"] = new JsonArray(width, availHeight);
+        fingerprint["13ab"] = PerturbCanvasTail(fingerprint["13ab"]!.GetValue<string>());
+        fingerprint["bfe9"] = PerturbCanvasTail(fingerprint["bfe9"]!.GetValue<string>());
 
-        return payload.ToString(Formatting.None);
+        return payload.ToJsonString();
     }
 
     /// <summary>
@@ -544,8 +548,9 @@ public class LoginDomainService(
             logger.LogInformation(addRe.Code == 200 ? "新增成功！" : addRe.ToJsonStr());
             return true;
         }
-        catch
+        catch (Exception e)
         {
+            logger.LogError("保存到青龙失败：{msg}", e.Message);
             await PrintIfSaveCookieFailAsync(ckInfo, cancellationToken);
             return false;
         }
@@ -596,7 +601,10 @@ public class LoginDomainService(
         }
 
         var contentStr = await check.Content.ReadAsStringAsync(cancellationToken);
-        var content = JsonConvert.DeserializeObject<BiliApiResponse<TokenDto>>(contentStr);
+        var content = JsonSerializer.Deserialize<BiliApiResponse<TokenDto>>(
+            contentStr,
+            JsonSerializerOptionsBuilder.DefaultOptions
+        );
         if (content?.Code != 0 || content.Data is null)
         {
             return new QrLoginCheckResult
@@ -967,7 +975,13 @@ public class LoginDomainService(
         }
         else
         {
-            logger.LogError("持久化失败，青龙版本高于2.18，请手动添加环境变量到青龙");
+            logger.LogError("持久化失败，请手动添加环境变量到青龙");
+            logger.LogInformation(
+                "提示：在青龙面板「系统设置->应用设置」新建应用（授权范围需包含「环境变量」），配置环境变量 Ray_QingLongConfig__ClientId / Ray_QingLongConfig__ClientSecret 后，程序可尝试自动保存。"
+            );
+            logger.LogInformation(
+                "提示：若已配置仍失败，请确认青龙面板端口（青龙2.10+默认为5700），必要时配置环境变量 Ray_QL_URL，如 http://localhost:5700。"
+            );
         }
 
         logger.LogWarning("变量Key：{key}", "Ray_BiliBiliCookies__0");
