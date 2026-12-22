@@ -1,3 +1,10 @@
+## Fork 同步记录 · 2026-12-22
+
+- 同步前的 Fork 提交为 [`5cd2aa1de0230efb31717ee314dbb2c79e73501f`](https://github.com/RayWangQvQ/BiliBiliToolPro/commit/5cd2aa1de0230efb31717ee314dbb2c79e73501f)。
+- 当前基于正式发布版 4.2.3，对应提交为 [`610243ae8658d5c6bf28b80ec052091a01120bec`](https://github.com/RayWangQvQ/BiliBiliToolPro/commit/610243ae8658d5c6bf28b80ec052091a01120bec)。
+
+----
+
 ![BiliTool banner](docs/imgs/2233.png)
 
 <div align="center">
